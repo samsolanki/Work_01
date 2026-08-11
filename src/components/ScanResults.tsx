@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { ScoreGauge } from "./ScoreGauge";
 import { FindingCard } from "./FindingCard";
 import { CopyButton } from "./CopyButton";
-import type { Finding, Severity } from "@/lib/scanner/types";
+import { ScanComparisonView } from "./ScanComparison";
+import type { Finding, Severity, ScanComparison } from "@/lib/scanner/types";
 
 interface ScanData {
   id: string;
@@ -13,6 +15,15 @@ interface ScanData {
   progress: number;
   message?: string;
   error?: string;
+  parentScanId?: string;
+  parentScan?: {
+    id: string;
+    score: number;
+    grade: string;
+    scannedAt: string;
+    findingCount: number;
+  };
+  comparison?: ScanComparison;
   result?: {
     url: string;
     score: number;
@@ -20,6 +31,7 @@ interface ScanData {
     scannedAt: string;
     durationMs: number;
     checksRun: number;
+    scanMode?: string;
     severityCounts?: Record<string, number>;
     findings?: Finding[];
   };
@@ -49,6 +61,8 @@ function buildFixesMarkdown(url: string, findings: Finding[]): string {
 export function ScanResults({ scanId }: ScanResultsProps) {
   const [data, setData] = useState<ScanData | null>(null);
   const [filter, setFilter] = useState<Severity | "all">("all");
+  const [rescanning, setRescanning] = useState(false);
+  const router = useRouter();
 
   const fetchScan = useCallback(async () => {
     const res = await fetch(`/api/scan/${scanId}`);
@@ -66,6 +80,32 @@ export function ScanResults({ scanId }: ScanResultsProps) {
     }, 1500);
     return () => clearInterval(interval);
   }, [fetchScan, data?.status]);
+
+  async function handleRescan() {
+    if (!data?.url) return;
+    setRescanning(true);
+
+    try {
+      const res = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: data.url,
+          confirmed: true,
+          parentScanId: scanId,
+        }),
+      });
+
+      const result = await res.json();
+      if (res.ok) {
+        router.push(`/scan/${result.id}`);
+      } else {
+        setRescanning(false);
+      }
+    } catch {
+      setRescanning(false);
+    }
+  }
 
   const filteredFindings = useMemo(() => {
     const findings = data?.result?.findings ?? [];
@@ -119,6 +159,10 @@ export function ScanResults({ scanId }: ScanResultsProps) {
   const counts = result.severityCounts ?? {};
   const allFindings = result.findings ?? [];
   const fixesMarkdown = buildFixesMarkdown(result.url, allFindings);
+  const showComparison = data.comparison && data.parentScan;
+  const newFindingKeys = new Set(
+    data.comparison?.newFindings.map((f) => `${f.title}:${f.severity}`) ?? []
+  );
 
   return (
     <div className="max-w-3xl mx-auto">
@@ -127,8 +171,20 @@ export function ScanResults({ scanId }: ScanResultsProps) {
         <p className="mt-4 text-zinc-500 text-sm break-all">{result.url}</p>
         <p className="text-zinc-400 text-xs mt-1">
           {result.checksRun} checks in {(result.durationMs / 1000).toFixed(1)}s
+          {result.scanMode && (
+            <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
+              {result.scanMode === "playwright" ? "Deep SPA crawl" : "Standard fetch"}
+            </span>
+          )}
         </p>
       </div>
+
+      {showComparison && (
+        <ScanComparisonView
+          comparison={data.comparison!}
+          parentScannedAt={data.parentScan!.scannedAt}
+        />
+      )}
 
       <div className="grid grid-cols-4 gap-3 mb-8">
         {(["critical", "high", "medium", "low"] as const).map((sev) => (
@@ -154,15 +210,29 @@ export function ScanResults({ scanId }: ScanResultsProps) {
           {allFindings.length} finding{allFindings.length !== 1 ? "s" : ""}
           {filter !== "all" && ` (${filter})`}
         </h2>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           {filter !== "all" && (
             <button
               onClick={() => setFilter("all")}
-              className="text-xs text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
+              className="text-xs text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 px-2 py-1.5"
             >
               Clear filter
             </button>
           )}
+          <button
+            onClick={handleRescan}
+            disabled={rescanning}
+            className="text-xs font-medium px-3 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
+          >
+            {rescanning ? "Starting..." : "Re-scan & compare"}
+          </button>
+          <a
+            href={`/api/scan/${scanId}/pdf`}
+            download
+            className="text-xs font-medium px-3 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+          >
+            Download PDF
+          </a>
           {allFindings.length > 0 && (
             <CopyButton
               text={fixesMarkdown}
@@ -182,7 +252,12 @@ export function ScanResults({ scanId }: ScanResultsProps) {
           </div>
         ) : (
           filteredFindings.map((finding, i) => (
-            <FindingCard key={finding.id} finding={finding} index={i} />
+            <FindingCard
+              key={finding.id}
+              finding={finding}
+              index={i}
+              isNew={newFindingKeys.has(`${finding.title}:${finding.severity}`)}
+            />
           ))
         )}
       </div>

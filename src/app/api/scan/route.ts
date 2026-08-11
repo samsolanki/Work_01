@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { v4 as uuidv4 } from "uuid";
-import { createScan, updateScanProgress, completeScan, failScan } from "@/lib/db";
+import {
+  createScan,
+  updateScanProgress,
+  completeScan,
+  failScan,
+  getScan,
+} from "@/lib/db";
 import { runScan, normalizeUrl } from "@/lib/scanner";
 
 const scanSchema = z.object({
@@ -9,6 +15,7 @@ const scanSchema = z.object({
   confirmed: z.literal(true, {
     message: "You must confirm you own or have permission to scan this URL",
   }),
+  parentScanId: z.string().uuid().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -30,13 +37,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid URL format" }, { status: 400 });
     }
 
-    const id = uuidv4();
-    createScan(id, normalizedUrl);
+    if (parsed.data.parentScanId) {
+      const parent = getScan(parsed.data.parentScanId);
+      if (!parent) {
+        return NextResponse.json(
+          { error: "Previous scan not found" },
+          { status: 404 }
+        );
+      }
+    }
 
-    // Run scan asynchronously (fire-and-forget within same process)
+    const id = uuidv4();
+    createScan(id, normalizedUrl, parsed.data.parentScanId);
+
     executeScan(id, normalizedUrl);
 
-    return NextResponse.json({ id, url: normalizedUrl });
+    return NextResponse.json({
+      id,
+      url: normalizedUrl,
+      parentScanId: parsed.data.parentScanId,
+    });
   } catch {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
@@ -44,13 +64,9 @@ export async function POST(request: NextRequest) {
 
 async function executeScan(id: string, url: string) {
   try {
-    updateScanProgress(id, 10, "Fetching page...");
-    updateScanProgress(id, 30, "Analyzing security headers...");
-    updateScanProgress(id, 50, "Scanning JavaScript bundles for secrets...");
-    updateScanProgress(id, 70, "Checking database exposure...");
-    updateScanProgress(id, 85, "Testing CORS and auth patterns...");
-
-    const result = await runScan(url);
+    const result = await runScan(url, (progress, message) => {
+      updateScanProgress(id, progress, message);
+    });
     completeScan(id, result);
   } catch (err) {
     failScan(id, err instanceof Error ? err.message : "Scan failed");

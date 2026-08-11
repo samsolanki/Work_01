@@ -11,6 +11,8 @@ import { checkExposedPaths, checkAuthPatterns } from "./checks/auth";
 import { checkCookieSecurity } from "./checks/cookies";
 import { checkHtmlLeaks } from "./checks/html-leaks";
 import { checkMixedContent } from "./checks/mixed-content";
+import { checkStorageSecrets } from "./checks/storage";
+import { loadPageContext } from "./crawler";
 import { calculateScore } from "./scoring";
 import type { ScanResult, Finding } from "./types";
 
@@ -45,118 +47,129 @@ function sortFindings(findings: Finding[]): Finding[] {
   );
 }
 
-export async function runScan(inputUrl: string): Promise<ScanResult> {
+export type ProgressCallback = (progress: number, message: string) => void;
+
+export async function runScan(
+  inputUrl: string,
+  onProgress?: ProgressCallback
+): Promise<ScanResult> {
   const start = Date.now();
   const url = normalizeUrl(inputUrl);
   let checksRun = 0;
   const allFindings: Finding[] = [];
 
-  // Fetch main page
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  onProgress?.(5, "Launching browser for deep SPA crawl...");
+  const ctx = await loadPageContext(url);
+  checksRun++;
 
-  let html = "";
-  let responseHeaders: Headers;
-
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { "User-Agent": USER_AGENT },
-      redirect: "follow",
-    });
-    clearTimeout(timeout);
-    responseHeaders = res.headers;
-    html = await res.text();
-    checksRun++;
-  } catch (err) {
-    clearTimeout(timeout);
-    throw new Error(
-      `Could not reach ${url}. Make sure the URL is correct and publicly accessible.`
-    );
-  }
-
-  // 1. Security headers
-  const headerFindings = await checkSecurityHeaders(url, responseHeaders);
+  onProgress?.(20, "Analyzing security headers...");
+  const headerFindings = await checkSecurityHeaders(ctx.url, ctx.headers);
   allFindings.push(...headerFindings);
   checksRun++;
 
-  // 1b. Cookie security
-  const cookieFindings = checkCookieSecurity(responseHeaders, url);
+  const cookieFindings = checkCookieSecurity(ctx.headers, ctx.url);
   allFindings.push(...cookieFindings);
   checksRun++;
 
-  // 1c. HTML leaks & mixed content
-  const htmlLeakFindings = checkHtmlLeaks(html);
+  const htmlLeakFindings = checkHtmlLeaks(ctx.html);
   allFindings.push(...htmlLeakFindings);
   checksRun++;
 
-  const mixedContentFindings = checkMixedContent(html, url);
+  const mixedContentFindings = checkMixedContent(ctx.html, ctx.url);
   allFindings.push(...mixedContentFindings);
   checksRun++;
 
-  // 2. Extract and scan JS bundles
-  const scriptUrls = await extractScriptUrls(html, url);
-  checksRun++;
+  onProgress?.(35, "Scanning JavaScript bundles for secrets...");
+  const scriptUrls = [
+    ...new Set([
+      ...ctx.scriptUrls,
+      ...(await extractScriptUrls(ctx.html, ctx.url)),
+    ]),
+  ];
 
   const scriptFindings = await fetchAndScanScripts(scriptUrls);
   allFindings.push(...scriptFindings);
   checksRun++;
 
-  // Also scan inline scripts and HTML
-  const inlineFindings = scanContentForSecrets(html, "index.html");
+  for (const content of ctx.scriptContents) {
+    const idx = ctx.scriptContents.indexOf(content);
+    const name =
+      scriptUrls[idx]?.split("/").pop()?.split("?")[0] || "bundle.js";
+    allFindings.push(...scanContentForSecrets(content, name));
+  }
+  checksRun++;
+
+  const inlineFindings = scanContentForSecrets(ctx.html, "index.html");
   allFindings.push(...inlineFindings);
   checksRun++;
 
-  // Fetch script contents for backend detection
-  const scriptContents: string[] = [];
-  for (const scriptUrl of scriptUrls.slice(0, 5)) {
-    try {
-      const res = await fetch(scriptUrl, {
-        signal: AbortSignal.timeout(5000),
-        headers: { "User-Agent": USER_AGENT },
-      });
-      if (res.ok) scriptContents.push(await res.text());
-    } catch {
-      // skip
-    }
+  if (ctx.storageData) {
+    onProgress?.(50, "Checking browser storage for secrets...");
+    allFindings.push(...checkStorageSecrets(ctx.storageData));
+    checksRun++;
   }
 
-  // 3. Supabase checks
-  const supabaseFindings = await checkSupabaseExposure(html, scriptContents);
+  const scriptContents = ctx.scriptContents.length
+    ? ctx.scriptContents
+    : await fetchScriptContents(scriptUrls.slice(0, 8));
+
+  onProgress?.(65, "Checking database exposure...");
+  const supabaseFindings = await checkSupabaseExposure(
+    ctx.html,
+    scriptContents
+  );
   allFindings.push(...supabaseFindings);
   checksRun++;
 
-  // 4. Firebase checks
-  const firebaseFindings = checkFirebaseExposure(html, scriptContents);
+  const firebaseFindings = checkFirebaseExposure(ctx.html, scriptContents);
   allFindings.push(...firebaseFindings);
   checksRun++;
 
-  // 5. CORS
-  const corsFindings = await checkCors(url);
+  onProgress?.(80, "Testing CORS and auth patterns...");
+  const corsFindings = await checkCors(ctx.url);
   allFindings.push(...corsFindings);
   checksRun++;
 
-  // 6. Exposed paths + auth patterns
-  const pathFindings = await checkExposedPaths(url);
+  const pathFindings = await checkExposedPaths(ctx.url);
   allFindings.push(...pathFindings);
   checksRun++;
 
-  const authFindings = checkAuthPatterns(html);
+  const authFindings = checkAuthPatterns(ctx.html);
   allFindings.push(...authFindings);
   checksRun++;
 
   const findings = sortFindings(dedupeFindings(allFindings));
   const { score, grade } = calculateScore(findings);
 
+  onProgress?.(100, "Scan complete");
+
   return {
-    url,
+    url: ctx.url,
     score,
     grade,
     findings,
     scannedAt: new Date().toISOString(),
     durationMs: Date.now() - start,
     checksRun,
+    scanMode: ctx.scanMode,
   };
 }
 
+async function fetchScriptContents(scriptUrls: string[]): Promise<string[]> {
+  const contents: string[] = [];
+  for (const scriptUrl of scriptUrls) {
+    try {
+      const res = await fetch(scriptUrl, {
+        signal: AbortSignal.timeout(5000),
+        headers: { "User-Agent": USER_AGENT },
+      });
+      if (res.ok) contents.push(await res.text());
+    } catch {
+      // skip
+    }
+  }
+  return contents;
+}
+
 export { normalizeUrl };
+export { compareScans } from "./compare";

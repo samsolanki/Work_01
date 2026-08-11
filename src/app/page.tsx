@@ -2,8 +2,8 @@ import { ScanForm } from "@/components/ScanForm";
 
 const CHECKS = [
   {
-    title: "Exposed secrets",
-    desc: "API keys, tokens, and credentials in JS bundles",
+    title: "Deep SPA crawl",
+    desc: "Playwright renders React/Vue apps and captures dynamic JS bundles",
   },
   {
     title: "Database rules",

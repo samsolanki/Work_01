@@ -11,9 +11,10 @@ const SEVERITY_STYLES = {
 interface FindingCardProps {
   finding: Finding;
   index?: number;
+  isNew?: boolean;
 }
 
-export function FindingCard({ finding, index }: FindingCardProps) {
+export function FindingCard({ finding, index, isNew }: FindingCardProps) {
   const fixPrompt = `Fix this security issue in my app:\n\n**${finding.title}** (${finding.severity})\n\n${finding.description}\n\nFix: ${finding.fix}`;
 
   return (
@@ -29,11 +30,18 @@ export function FindingCard({ finding, index }: FindingCardProps) {
             {finding.title}
           </h3>
         </div>
-        <span
-          className={`text-xs font-medium uppercase px-2 py-1 rounded-md border shrink-0 ${SEVERITY_STYLES[finding.severity]}`}
-        >
-          {finding.severity}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`text-xs font-medium uppercase px-2 py-1 rounded-md border ${SEVERITY_STYLES[finding.severity]}`}
+          >
+            {finding.severity}
+          </span>
+          {isNew && (
+            <span className="text-xs font-medium px-2 py-1 rounded-md bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300 border border-orange-200 dark:border-orange-800">
+              new
+            </span>
+          )}
+        </div>
       </div>
 
       <p className="text-sm text-zinc-500 dark:text-zinc-400 mb-1">

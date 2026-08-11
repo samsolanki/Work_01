@@ -8,6 +8,16 @@ const DB_PATH = path.join(DATA_DIR, "vibescan.db");
 
 let db: Database.Database | null = null;
 
+function migrate(db: Database.Database) {
+  const columns = db
+    .prepare("PRAGMA table_info(scans)")
+    .all() as { name: string }[];
+
+  if (!columns.some((c) => c.name === "parent_scan_id")) {
+    db.exec(`ALTER TABLE scans ADD COLUMN parent_scan_id TEXT`);
+  }
+}
+
 function getDb(): Database.Database {
   if (db) return db;
 
@@ -27,10 +37,13 @@ function getDb(): Database.Database {
       message TEXT,
       result TEXT,
       error TEXT,
+      parent_scan_id TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
   `);
+
+  migrate(db);
 
   return db;
 }
@@ -43,14 +56,33 @@ export interface ScanRecord {
   message?: string;
   result?: ScanResult;
   error?: string;
+  parent_scan_id?: string;
   created_at: string;
 }
 
-export function createScan(id: string, url: string): void {
+function rowToRecord(row: Record<string, unknown>): ScanRecord {
+  return {
+    id: row.id as string,
+    url: row.url as string,
+    status: row.status as ScanRecord["status"],
+    progress: row.progress as number,
+    message: row.message as string | undefined,
+    result: row.result ? JSON.parse(row.result as string) : undefined,
+    error: row.error as string | undefined,
+    parent_scan_id: row.parent_scan_id as string | undefined,
+    created_at: row.created_at as string,
+  };
+}
+
+export function createScan(
+  id: string,
+  url: string,
+  parentScanId?: string
+): void {
   const db = getDb();
   db.prepare(
-    "INSERT INTO scans (id, url, status, progress) VALUES (?, ?, 'pending', 0)"
-  ).run(id, url);
+    "INSERT INTO scans (id, url, status, progress, parent_scan_id) VALUES (?, ?, 'pending', 0, ?)"
+  ).run(id, url, parentScanId ?? null);
 }
 
 export function updateScanProgress(
@@ -85,17 +117,7 @@ export function getScan(id: string): ScanRecord | null {
     .get(id) as Record<string, unknown> | undefined;
 
   if (!row) return null;
-
-  return {
-    id: row.id as string,
-    url: row.url as string,
-    status: row.status as ScanRecord["status"],
-    progress: row.progress as number,
-    message: row.message as string | undefined,
-    result: row.result ? JSON.parse(row.result as string) : undefined,
-    error: row.error as string | undefined,
-    created_at: row.created_at as string,
-  };
+  return rowToRecord(row);
 }
 
 export function getRecentScans(limit = 10): ScanRecord[] {
@@ -104,14 +126,16 @@ export function getRecentScans(limit = 10): ScanRecord[] {
     .prepare("SELECT * FROM scans ORDER BY created_at DESC LIMIT ?")
     .all(limit) as Record<string, unknown>[];
 
-  return rows.map((row) => ({
-    id: row.id as string,
-    url: row.url as string,
-    status: row.status as ScanRecord["status"],
-    progress: row.progress as number,
-    message: row.message as string | undefined,
-    result: row.result ? JSON.parse(row.result as string) : undefined,
-    error: row.error as string | undefined,
-    created_at: row.created_at as string,
-  }));
+  return rows.map(rowToRecord);
+}
+
+export function getScansForUrl(url: string, limit = 10): ScanRecord[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      "SELECT * FROM scans WHERE url = ? AND status = 'completed' ORDER BY created_at DESC LIMIT ?"
+    )
+    .all(url, limit) as Record<string, unknown>[];
+
+  return rows.map(rowToRecord);
 }
