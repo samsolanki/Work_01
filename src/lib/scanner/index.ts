@@ -20,6 +20,15 @@ const USER_AGENT = "VibeScan/1.0 (+https://vibescan.dev; security scanner)";
 
 function normalizeUrl(input: string): string {
   let url = input.trim();
+
+  if (
+    /^[a-z][a-z0-9+.-]*:/i.test(url) &&
+    !url.startsWith("http://") &&
+    !url.startsWith("https://")
+  ) {
+    throw new Error("Only HTTP and HTTPS URLs are supported");
+  }
+
   if (!url.startsWith("http://") && !url.startsWith("https://")) {
     url = "https://" + url;
   }
