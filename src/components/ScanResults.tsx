@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { ScoreGauge } from "./ScoreGauge";
 import { FindingCard } from "./FindingCard";
-import type { Finding } from "@/lib/scanner/types";
+import { CopyButton } from "./CopyButton";
+import type { Finding, Severity } from "@/lib/scanner/types";
 
 interface ScanData {
   id: string;
@@ -20,10 +21,7 @@ interface ScanData {
     durationMs: number;
     checksRun: number;
     severityCounts?: Record<string, number>;
-    totalFindings?: number;
     findings?: Finding[];
-    preview?: Finding[];
-    locked?: boolean;
   };
 }
 
@@ -31,15 +29,31 @@ interface ScanResultsProps {
   scanId: string;
 }
 
+function buildFixesMarkdown(url: string, findings: Finding[]): string {
+  let md = `# VibeScan Security Report\n\n`;
+  md += `**URL:** ${url}\n`;
+  md += `**Findings:** ${findings.length}\n\n`;
+  md += `Paste this into your AI coding tool (Cursor, Lovable, Bolt, etc.) to fix these issues:\n\n---\n\n`;
+
+  for (const [i, f] of findings.entries()) {
+    md += `## ${i + 1}. [${f.severity.toUpperCase()}] ${f.title}\n\n`;
+    md += `**Category:** ${f.category}\n\n`;
+    md += `${f.description}\n\n`;
+    if (f.evidence) md += `**Evidence:** \`${f.evidence}\`\n\n`;
+    md += `**Fix:** ${f.fix}\n\n---\n\n`;
+  }
+
+  return md;
+}
+
 export function ScanResults({ scanId }: ScanResultsProps) {
   const [data, setData] = useState<ScanData | null>(null);
-  const [unlocked, setUnlocked] = useState(false);
+  const [filter, setFilter] = useState<Severity | "all">("all");
 
   const fetchScan = useCallback(async () => {
-    const params = unlocked ? "?unlocked=true" : "";
-    const res = await fetch(`/api/scan/${scanId}${params}`);
+    const res = await fetch(`/api/scan/${scanId}`);
     if (res.ok) setData(await res.json());
-  }, [scanId, unlocked]);
+  }, [scanId]);
 
   useEffect(() => {
     fetchScan();
@@ -52,6 +66,12 @@ export function ScanResults({ scanId }: ScanResultsProps) {
     }, 1500);
     return () => clearInterval(interval);
   }, [fetchScan, data?.status]);
+
+  const filteredFindings = useMemo(() => {
+    const findings = data?.result?.findings ?? [];
+    if (filter === "all") return findings;
+    return findings.filter((f) => f.severity === filter);
+  }, [data?.result?.findings, filter]);
 
   if (!data) {
     return (
@@ -97,12 +117,11 @@ export function ScanResults({ scanId }: ScanResultsProps) {
 
   const { result } = data;
   const counts = result.severityCounts ?? {};
-  const findings = result.findings ?? result.preview ?? [];
-  const isLocked = result.locked && !unlocked;
+  const allFindings = result.findings ?? [];
+  const fixesMarkdown = buildFixesMarkdown(result.url, allFindings);
 
   return (
     <div className="max-w-3xl mx-auto">
-      {/* Score header */}
       <div className="text-center mb-10">
         <ScoreGauge score={result.score} grade={result.grade} />
         <p className="mt-4 text-zinc-500 text-sm break-all">{result.url}</p>
@@ -111,76 +130,75 @@ export function ScanResults({ scanId }: ScanResultsProps) {
         </p>
       </div>
 
-      {/* Severity breakdown */}
-      <div className="grid grid-cols-4 gap-3 mb-10">
+      <div className="grid grid-cols-4 gap-3 mb-8">
         {(["critical", "high", "medium", "low"] as const).map((sev) => (
-          <div
+          <button
             key={sev}
-            className="text-center p-3 rounded-lg border border-zinc-200 dark:border-zinc-800"
+            onClick={() => setFilter(filter === sev ? "all" : sev)}
+            className={`text-center p-3 rounded-lg border transition-colors ${
+              filter === sev
+                ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"
+                : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-300"
+            }`}
           >
             <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
               {counts[sev] ?? 0}
             </p>
             <p className="text-xs text-zinc-500 capitalize">{sev}</p>
-          </div>
+          </button>
         ))}
       </div>
 
-      {/* Findings */}
-      <div className="space-y-4">
+      <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
         <h2 className="text-lg font-semibold">
-          {isLocked
-            ? `${result.totalFindings} findings detected`
-            : "All findings"}
+          {allFindings.length} finding{allFindings.length !== 1 ? "s" : ""}
+          {filter !== "all" && ` (${filter})`}
         </h2>
+        <div className="flex gap-2">
+          {filter !== "all" && (
+            <button
+              onClick={() => setFilter("all")}
+              className="text-xs text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
+            >
+              Clear filter
+            </button>
+          )}
+          {allFindings.length > 0 && (
+            <CopyButton
+              text={fixesMarkdown}
+              label="Copy all fixes"
+              className="bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
+            />
+          )}
+        </div>
+      </div>
 
-        {findings.map((finding, i) => (
-          <FindingCard key={finding.id} finding={finding} index={i} />
-        ))}
-
-        {isLocked && (
-          <div className="relative">
-            <div className="space-y-4 blur-sm pointer-events-none select-none opacity-60">
-              {[1, 2].map((n) => (
-                <div
-                  key={n}
-                  className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 h-32 bg-zinc-50 dark:bg-zinc-900"
-                />
-              ))}
-            </div>
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-8 shadow-xl text-center max-w-sm">
-                <p className="font-semibold text-lg mb-2">
-                  Unlock full report
-                </p>
-                <p className="text-sm text-zinc-500 mb-5">
-                  Get all {result.totalFindings} findings with copy-paste fixes
-                  for your AI coding tool
-                </p>
-                <button
-                  onClick={() => setUnlocked(true)}
-                  className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors mb-2"
-                >
-                  Unlock free (demo)
-                </button>
-                <a
-                  href="/pricing"
-                  className="block text-sm text-emerald-600 hover:text-emerald-700"
-                >
-                  View pricing →
-                </a>
-              </div>
-            </div>
+      <div className="space-y-4">
+        {filteredFindings.length === 0 ? (
+          <div className="text-center py-8 text-zinc-500">
+            {filter === "all"
+              ? "No issues found — great job!"
+              : `No ${filter} severity findings`}
           </div>
+        ) : (
+          filteredFindings.map((finding, i) => (
+            <FindingCard key={finding.id} finding={finding} index={i} />
+          ))
         )}
       </div>
 
-      <div className="mt-10 text-center">
+      <div className="mt-10 flex items-center justify-center gap-6">
         <a
           href="/"
           className="text-emerald-600 hover:text-emerald-700 font-medium"
         >
           Scan another app
+        </a>
+        <a
+          href="/history"
+          className="text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 text-sm"
+        >
+          View history
         </a>
       </div>
     </div>

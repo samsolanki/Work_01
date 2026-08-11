@@ -11,11 +11,19 @@ const CHECKS = [
   },
   {
     title: "Security headers",
-    desc: "HSTS, CSP, X-Frame-Options, and more",
+    desc: "HSTS, CSP, X-Frame-Options, and cookie flags",
   },
   {
     title: "Auth & CORS",
     desc: "Misconfigured auth patterns and open CORS",
+  },
+  {
+    title: "Info leaks",
+    desc: "Source maps, HTML comments, mixed content",
+  },
+  {
+    title: "Exposed paths",
+    desc: ".env, .git, and unprotected admin endpoints",
   },
 ];
 
@@ -40,7 +48,7 @@ export default function HomePage() {
         <ScanForm />
 
         <p className="text-xs text-zinc-400 mt-4">
-          Free scan · No signup required · Results in under 2 minutes
+          Full report · No signup · Copy fixes to your AI tool · Results in ~1 min
         </p>
       </section>
 
@@ -50,7 +58,7 @@ export default function HomePage() {
           <h2 className="text-center text-sm font-medium text-zinc-500 uppercase tracking-wider mb-10">
             What we check
           </h2>
-          <div className="grid sm:grid-cols-2 gap-6">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {CHECKS.map((check) => (
               <div
                 key={check.title}

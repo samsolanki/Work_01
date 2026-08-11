@@ -15,32 +15,38 @@ Open [http://localhost:3000](http://localhost:3000) and paste any app URL you ow
 
 ## What it scans
 
-- **Security headers** — HSTS, CSP, X-Frame-Options, and more
+- **Security headers** — HSTS, CSP, X-Frame-Options, cookie flags
 - **Exposed secrets** — API keys, tokens, and credentials in JS bundles
 - **Database exposure** — Supabase RLS and Firebase rule gaps
 - **Auth & CORS** — Misconfigured auth patterns, open CORS, exposed paths
+- **Info leaks** — Source maps, HTML comments, mixed content
+
+## Features
+
+- Full vulnerability report with severity scoring
+- Copy individual fixes or entire report for AI coding tools
+- Scan history dashboard
+- Filter findings by severity
 
 ## Architecture
 
 ```
 src/
-├── app/                  # Next.js pages + API routes
+├── app/
 │   ├── api/scan/         # POST start scan, GET poll results
+│   ├── api/scans/        # GET scan history
 │   ├── scan/[id]/        # Results page
-│   └── pricing/          # Pricing tiers
-├── components/           # UI components
-└── lib/
-    ├── db.ts             # SQLite persistence
-    └── scanner/          # Scan engine + checks
+│   └── history/          # Scan history
+├── components/
+└── lib/scanner/          # Scan engine + checks
 ```
 
 ## Roadmap
 
-- [ ] Stripe billing for Pro tier
-- [ ] BullMQ + Redis job queue
-- [ ] Playwright for SPA crawling
+- [ ] Playwright for deep SPA crawling
 - [ ] Weekly monitoring + alerts
 - [ ] MCP integration for Cursor/Claude
+- [ ] Stripe billing (when ready)
 
 ## License
 

@@ -8,6 +8,9 @@ import { checkSupabaseExposure } from "./checks/supabase";
 import { checkFirebaseExposure } from "./checks/firebase";
 import { checkCors } from "./checks/cors";
 import { checkExposedPaths, checkAuthPatterns } from "./checks/auth";
+import { checkCookieSecurity } from "./checks/cookies";
+import { checkHtmlLeaks } from "./checks/html-leaks";
+import { checkMixedContent } from "./checks/mixed-content";
 import { calculateScore } from "./scoring";
 import type { ScanResult, Finding } from "./types";
 
@@ -75,6 +78,20 @@ export async function runScan(inputUrl: string): Promise<ScanResult> {
   // 1. Security headers
   const headerFindings = await checkSecurityHeaders(url, responseHeaders);
   allFindings.push(...headerFindings);
+  checksRun++;
+
+  // 1b. Cookie security
+  const cookieFindings = checkCookieSecurity(responseHeaders, url);
+  allFindings.push(...cookieFindings);
+  checksRun++;
+
+  // 1c. HTML leaks & mixed content
+  const htmlLeakFindings = checkHtmlLeaks(html);
+  allFindings.push(...htmlLeakFindings);
+  checksRun++;
+
+  const mixedContentFindings = checkMixedContent(html, url);
+  allFindings.push(...mixedContentFindings);
   checksRun++;
 
   // 2. Extract and scan JS bundles

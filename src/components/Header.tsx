@@ -10,16 +10,16 @@ export function Header() {
         </Link>
         <nav className="flex items-center gap-6 text-sm">
           <Link
-            href="/pricing"
+            href="/history"
             className="text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
           >
-            Pricing
+            History
           </Link>
           <Link
             href="/"
             className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors"
           >
-            Free scan
+            Scan app
           </Link>
         </nav>
       </div>

@@ -115,18 +115,45 @@ export async function extractScriptUrls(html: string, baseUrl: string): Promise<
     }
   }
 
-  // Also check inline module imports and link preload
-  const linkRegex = /<link[^>]+href=["']([^"']+\.js[^"']*)["']/gi;
+  // modulepreload, prefetch, and preload links
+  const linkRegex =
+    /<link[^>]+(?:href=["']([^"']+\.js[^"']*)["']|rel=["'](?:modulepreload|preload)["'][^>]+href=["']([^"']+)["'])/gi;
   while ((match = linkRegex.exec(html)) !== null) {
+    const href = match[1] || match[2];
+    if (!href) continue;
     try {
-      const resolved = new URL(match[1], baseUrl).href;
-      if (resolved.startsWith("http") && !urls.includes(resolved)) urls.push(resolved);
+      const resolved = new URL(href, baseUrl).href;
+      if (resolved.startsWith("http") && !urls.includes(resolved))
+        urls.push(resolved);
     } catch {
       // skip
     }
   }
 
-  return urls.slice(0, 15); // cap to avoid abuse
+  // importmap entries
+  const importMapMatch = html.match(
+    /<script[^>]*type=["']importmap["'][^>]*>([\s\S]*?)<\/script>/i
+  );
+  if (importMapMatch) {
+    try {
+      const map = JSON.parse(importMapMatch[1]) as {
+        imports?: Record<string, string>;
+      };
+      for (const val of Object.values(map.imports ?? {})) {
+        try {
+          const resolved = new URL(val, baseUrl).href;
+          if (resolved.startsWith("http") && !urls.includes(resolved))
+            urls.push(resolved);
+        } catch {
+          // skip
+        }
+      }
+    } catch {
+      // invalid JSON
+    }
+  }
+
+  return urls.slice(0, 20); // cap to avoid abuse
 }
 
 export async function fetchAndScanScripts(

@@ -1,4 +1,5 @@
 import type { Finding } from "@/lib/scanner/types";
+import { CopyButton } from "./CopyButton";
 
 const SEVERITY_STYLES = {
   critical: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-200 dark:border-red-800",
@@ -13,6 +14,8 @@ interface FindingCardProps {
 }
 
 export function FindingCard({ finding, index }: FindingCardProps) {
+  const fixPrompt = `Fix this security issue in my app:\n\n**${finding.title}** (${finding.severity})\n\n${finding.description}\n\nFix: ${finding.fix}`;
+
   return (
     <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 bg-white dark:bg-zinc-900">
       <div className="flex items-start justify-between gap-3 mb-3">
@@ -50,9 +53,12 @@ export function FindingCard({ finding, index }: FindingCardProps) {
       )}
 
       <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-lg p-4">
-        <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 mb-1">
-          Fix — paste into your AI coding tool
-        </p>
+        <div className="flex items-center justify-between mb-1">
+          <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+            Fix — paste into your AI coding tool
+          </p>
+          <CopyButton text={fixPrompt} label="Copy fix" />
+        </div>
         <p className="text-sm text-emerald-800 dark:text-emerald-300 leading-relaxed">
           {finding.fix}
         </p>
